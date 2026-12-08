@@ -1,6 +1,6 @@
 import {loadCustomGeminiApiKey} from './storage';
 
-export type ApiKeySource = 'custom' | 'vite_env' | 'server_env' | 'none';
+export type ApiKeySource = 'custom' | 'server_env' | 'none';
 
 export interface ApiKeyStatus {
   configured: boolean;
@@ -8,50 +8,41 @@ export interface ApiKeyStatus {
   message?: string;
 }
 
+export interface GeminiProxyPayload {
+  model: string;
+  contents: unknown;
+  config?: Record<string, unknown>;
+  signal?: AbortSignal;
+}
+
+export interface GeminiProxyResponse {
+  text: string;
+  audioBase64: string | null;
+  audioMimeType: string | null;
+}
+
+export class GeminiProxyError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status: number, code: string) {
+    super(message);
+    this.name = 'GeminiProxyError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export const API_KEY_STATUS_EVENT = 'vocalpulse:api-key-status';
 
 let interceptorInstalled = false;
 
-export function getViteEnvGeminiKey(): string {
-  try {
-    const raw = (import.meta as {env?: Record<string, string | undefined>}).env
-      ?.VITE_GEMINI_API_KEY;
-    const clean = typeof raw === 'string' ? raw.trim() : '';
-    if (!clean || clean === 'MY_GEMINI_API_KEY') return '';
-    return clean;
-  } catch {
-    return '';
-  }
-}
-
-export function getClientResolvedKeyInfo(): {key: string; source: 'custom' | 'vite_env' | 'none'} {
+export function getClientResolvedKeyInfo(): {key: string; source: 'custom' | 'none'} {
   const custom = loadCustomGeminiApiKey();
   if (custom && custom !== 'MY_GEMINI_API_KEY') {
     return {key: custom, source: 'custom'};
   }
-  const viteKey = getViteEnvGeminiKey();
-  if (viteKey) {
-    return {key: viteKey, source: 'vite_env'};
-  }
   return {key: '', source: 'none'};
-}
-
-function isLocalApiRequest(input: RequestInfo | URL): boolean {
-  try {
-    if (typeof input === 'string') {
-      return input.startsWith('/api/');
-    }
-    if (input instanceof URL) {
-      return input.origin === window.location.origin && input.pathname.startsWith('/api/');
-    }
-    if (typeof Request !== 'undefined' && input instanceof Request) {
-      const parsed = new URL(input.url, window.location.origin);
-      return parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/');
-    }
-  } catch {
-    return false;
-  }
-  return false;
 }
 
 const nativeFetch =
@@ -65,54 +56,83 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   if (!nativeFetch) {
     throw new Error('Fetch API is not available in this browser environment.');
   }
+  return nativeFetch(input, init);
+}
 
-  if (!isLocalApiRequest(input)) {
-    return nativeFetch(input, init);
+export async function postGeminiProxy(payload: GeminiProxyPayload): Promise<GeminiProxyResponse> {
+  if (!nativeFetch) {
+    throw new Error('Fetch API is not available in this browser environment.');
   }
-
-  const headers = new Headers(
-    init?.headers ??
-      (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined),
-  );
 
   const customKey = loadCustomGeminiApiKey();
+  const bodyPayload: Record<string, unknown> = {
+    model: payload.model,
+    contents: payload.contents,
+    ...(payload.config !== undefined ? {config: payload.config} : {}),
+  };
+
   if (customKey && customKey !== 'MY_GEMINI_API_KEY') {
-    headers.set('x-custom-gemini-key', customKey);
+    bodyPayload.userApiKey = customKey;
   }
 
-  const viteKey = getViteEnvGeminiKey();
-  if (viteKey) {
-    headers.set('x-vite-gemini-key', viteKey);
-  }
-
-  const response = await nativeFetch(input, {
-    ...init,
-    headers,
+  const response = await nativeFetch('/api/gemini', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(bodyPayload),
+    ...(payload.signal ? {signal: payload.signal} : {}),
   });
 
-  if (!response.ok && (response.status === 403 || response.status === 503)) {
+  const rawText = await response.text();
+  let parsed: {
+    text?: string;
+    audioBase64?: string | null;
+    audioMimeType?: string | null;
+    error?: string;
+    code?: string;
+  } = {};
+
+  if (rawText) {
     try {
-      const cloned = response.clone();
-      const payload = (await cloned.json()) as {code?: string; error?: string};
-      if (payload?.code === 'MISSING_API_KEY' || payload?.code === 'API_KEY_INVALID') {
-        window.dispatchEvent(
-          new CustomEvent<ApiKeyStatus>(API_KEY_STATUS_EVENT, {
-            detail: {
-              configured: false,
-              source: customKey ? 'custom' : 'none',
-              message:
-                payload.error ||
-                'Please open Settings and paste a free Gemini API key to activate AI voice and lessons.',
-            },
-          }),
-        );
-      }
+      parsed = JSON.parse(rawText) as typeof parsed;
     } catch {
-      // Ignore non-JSON errors
+      parsed = {
+        error: `Unexpected server response (${response.status}).`,
+        code: 'INVALID_RESPONSE',
+      };
     }
   }
 
-  return response;
+  if (!response.ok) {
+    const code = parsed.code || (response.status === 429 ? 'RATE_LIMITED' : 'GENERATION_FAILED');
+    const message =
+      parsed.error ||
+      (response.status === 429
+        ? 'Voice & lesson servers are briefly busy right now. Give it a second and tap Retry Now, or paste a personal free key in Settings.'
+        : `Request failed with status ${response.status}.`);
+
+    if (
+      typeof window !== 'undefined' &&
+      (code === 'MISSING_API_KEY' || code === 'API_KEY_INVALID')
+    ) {
+      window.dispatchEvent(
+        new CustomEvent<ApiKeyStatus>(API_KEY_STATUS_EVENT, {
+          detail: {
+            configured: false,
+            source: customKey ? 'custom' : 'none',
+            message,
+          },
+        }),
+      );
+    }
+
+    throw new GeminiProxyError(message, response.status, code);
+  }
+
+  return {
+    text: typeof parsed.text === 'string' ? parsed.text : '',
+    audioBase64: typeof parsed.audioBase64 === 'string' ? parsed.audioBase64 : null,
+    audioMimeType: typeof parsed.audioMimeType === 'string' ? parsed.audioMimeType : null,
+  };
 }
 
 export function installApiFetchInterceptor(): void {
@@ -120,39 +140,33 @@ export function installApiFetchInterceptor(): void {
     return;
   }
   interceptorInstalled = true;
-
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(window, 'fetch');
-    if (descriptor && descriptor.configurable === false) {
-      return;
-    }
-    Object.defineProperty(window, 'fetch', {
-      value: apiFetch,
-      writable: true,
-      configurable: true,
-    });
-  } catch {
-    // Window.fetch may be read-only / getter-only in sandboxed iframes; apiFetch handles /api/* calls directly.
-  }
 }
 
 export async function checkApiKeyStatus(): Promise<ApiKeyStatus> {
   const clientInfo = getClientResolvedKeyInfo();
+  if (clientInfo.source === 'custom') {
+    return {configured: true, source: 'custom'};
+  }
+
   try {
-    const res = await apiFetch('/api/key-status');
+    const res = await apiFetch('/api/gemini', {method: 'GET'});
     if (res.ok) {
       const data = (await res.json()) as {configured?: boolean; source?: ApiKeySource};
-      return {
-        configured: Boolean(data.configured),
-        source: data.source ?? clientInfo.source,
-      };
+      if (data.configured) {
+        return {
+          configured: true,
+          source: data.source === 'custom' ? 'custom' : 'server_env',
+        };
+      }
+      return {configured: false, source: 'none'};
     }
   } catch {
-    // Fall back to client-side detection if key-status fails
+    // Fall back gracefully if offline
   }
+
   return {
-    configured: clientInfo.source !== 'none',
-    source: clientInfo.source,
+    configured: false,
+    source: 'none',
   };
 }
 
