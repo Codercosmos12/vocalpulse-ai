@@ -7,11 +7,15 @@ function sanitizeApiKey(raw) {
   return clean;
 }
 
+function getBuiltInEnvKey() {
+  return (
+    sanitizeApiKey(process.env.GEMINI_API_KEY) ||
+    sanitizeApiKey(process.env.API_KEY) ||
+    sanitizeApiKey(process.env.VITE_GEMINI_API_KEY)
+  );
+}
+
 function getHttpStatusFromError(err) {
-  const status = err && typeof err === 'object' ? Number(err.status || err.statusCode) : NaN;
-  if (Number.isFinite(status) && status >= 400 && status <= 599) {
-    return status;
-  }
   const message = (err instanceof Error ? err.message : String(err)).toUpperCase();
   if (
     message.includes('PERMISSION_DENIED') ||
@@ -32,6 +36,10 @@ function getHttpStatusFromError(err) {
   if (message.includes('503') || message.includes('UNAVAILABLE') || message.includes('OVERLOADED')) {
     return 503;
   }
+  const status = err && typeof err === 'object' ? Number(err.status || err.statusCode) : NaN;
+  if (Number.isFinite(status) && status >= 400 && status <= 599) {
+    return status;
+  }
   return 500;
 }
 
@@ -50,7 +58,7 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
-    const serverKey = sanitizeApiKey(process.env.GEMINI_API_KEY);
+    const serverKey = getBuiltInEnvKey();
     return res.status(200).json({
       configured: Boolean(serverKey),
       source: serverKey ? 'server_env' : 'none',
@@ -73,7 +81,7 @@ export default async function handler(req, res) {
     body = body && typeof body === 'object' ? body : {};
 
     const {model, contents, config, userApiKey} = body;
-    const apiKey = sanitizeApiKey(userApiKey) || sanitizeApiKey(process.env.GEMINI_API_KEY);
+    const apiKey = sanitizeApiKey(userApiKey) || getBuiltInEnvKey();
 
     if (!apiKey) {
       return res.status(503).json({
@@ -103,7 +111,7 @@ export default async function handler(req, res) {
 
     const ai = new GoogleGenAI({
       apiKey,
-      ...(isTtsRequest ? {apiVersion: 'v1beta'} : {}),
+      apiVersion: 'v1beta',
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',

@@ -37,7 +37,7 @@ import type {
   ProficiencyLevel,
   VoicePersonaName,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {fetchAcademyItems} from '../services/geminiApi';
 import {speakPhrase, stopSpeaking} from '../utils/speech';
 import {
   appendSeenItems,
@@ -161,25 +161,17 @@ export function AcademyView({
       setQuizXpAwarded(false);
 
       try {
-        const response = await apiFetch('/api/academy-items', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            academyKind: academyConfig.kind,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const loaded = await fetchAcademyItems({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          academyKind: academyConfig.kind,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Could not load writing & sound lab cards.');
-        }
-        const loaded = data as AcademyPack;
+
         setPack(loaded);
         saveSessionSetCache(tabKey, activeLanguage.code, level, loaded);
         const generatedTokens = (loaded.items ?? [])

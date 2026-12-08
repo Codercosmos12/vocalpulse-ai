@@ -22,7 +22,7 @@ import type {
   StoryWordToken,
   VoicePersonaName,
 } from '../../types/language';
-import {apiFetch} from '../../utils/apiClient';
+import {fetchStudioStory} from '../../services/geminiApi';
 import {isSpeechSynthesisSupported, speakPhrase, stopSpeaking} from '../../utils/speech';
 import {
   appendSeenItems,
@@ -110,25 +110,17 @@ export function StoryReaderLab({
       setXpAwarded(false);
 
       try {
-        const res = await apiFetch('/api/studio-story', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const loaded = await fetchStudioStory({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not generate a graded story.');
-        }
+
         if (mountedRef.current) {
-          const loaded = data as GradedStory;
           setStory(loaded);
           saveSessionSetCache('story_reader', activeLanguage.code, level, loaded);
           if (loaded.title) {

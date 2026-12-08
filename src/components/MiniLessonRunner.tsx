@@ -23,7 +23,7 @@ import type {
   VisitorProfileMeta,
   VoicePersonaName,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {fetchDailyLesson} from '../services/geminiApi';
 import {isSpeechRecognitionSupported, speakPhrase, startSpeechRecognition} from '../utils/speech';
 import {
   loadSessionSetCache,
@@ -132,34 +132,25 @@ export function MiniLessonRunner({
 
       try {
         const resolvedMeta = visitorMeta ?? loadVisitorMeta();
-        const response = await apiFetch('/api/lesson', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            stepId: step.id,
-            stepTitle: step.title,
-            stepFocus: step.focus,
-            unitTitle: step.unitTitle,
-            isBossCheckpoint: step.isBossCheckpoint,
-            learningGoal,
-            recentPhrases,
-            isRefresh: forceRefresh,
-            visitorPreferences: {
-              displayName: resolvedMeta.displayName,
-              nativeLanguage: resolvedMeta.nativeLanguage,
-              focusGoals: resolvedMeta.focusGoals,
-              tutorVibe: resolvedMeta.tutorVibe,
-            },
-          }),
+        const data = await fetchDailyLesson({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          stepId: step.id,
+          stepTitle: step.title,
+          stepFocus: step.focus,
+          unitTitle: step.unitTitle,
+          isBossCheckpoint: step.isBossCheckpoint,
+          learningGoal,
+          recentPhrases,
+          isRefresh: forceRefresh,
+          visitorPreferences: {
+            displayName: resolvedMeta.displayName,
+            nativeLanguage: resolvedMeta.nativeLanguage,
+            focusGoals: resolvedMeta.focusGoals,
+            tutorVibe: resolvedMeta.tutorVibe,
+          },
         });
-
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Failed to load drill.');
-        }
 
         const loaded = data as GeneratedLesson;
         saveSessionSetCache(lessonCacheKey, activeLanguage.code, level, loaded);

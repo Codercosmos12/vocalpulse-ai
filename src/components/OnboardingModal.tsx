@@ -36,7 +36,7 @@ import type {
   VisitorProfileMeta,
   VoicePersonaName,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {evaluatePlacementCheck, fetchPlacementQuestions} from '../services/geminiApi';
 import {AudioListenButton} from './AudioListenButton';
 
 export interface PersonalizationWizardResult {
@@ -173,19 +173,15 @@ export function OnboardingModal({
     setEvaluation(null);
 
     try {
-      const response = await apiFetch('/api/placement-questions', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          scaleName: ladder.scaleName,
-          tierIds: ladder.tiers.map((t) => t.id),
-        }),
+      const data = await fetchPlacementQuestions({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        scaleName: ladder.scaleName,
+        tierIds: ladder.tiers.map((t) => t.id),
       });
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data.questions) || data.questions.length === 0) {
-        throw new Error(data.error || 'Could not load adaptive placement check.');
+
+      if (!Array.isArray(data.questions) || data.questions.length === 0) {
+        throw new Error('Could not load adaptive placement check.');
       }
       setQuestions(data.questions as PlacementQuestion[]);
     } catch (err) {
@@ -217,22 +213,14 @@ export function OnboardingModal({
     setEvaluating(true);
     setQuizError(null);
     try {
-      const response = await apiFetch('/api/placement-evaluate', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          scaleName: ladder.scaleName,
-          tierIds: ladder.tiers.map((t) => t.id),
-          results: nextRecords,
-        }),
+      const evalResult = await evaluatePlacementCheck({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        scaleName: ladder.scaleName,
+        tierIds: ladder.tiers.map((t) => t.id),
+        results: nextRecords,
       });
-      const data = await response.json();
-      if (!response.ok || !data.recommendedTier) {
-        throw new Error(data.error || 'Could not evaluate placement check.');
-      }
-      const evalResult = data as PlacementEvaluation;
+
       setEvaluation(evalResult);
       setSelectedTier(evalResult.recommendedTier);
       setPlacementMode('result');

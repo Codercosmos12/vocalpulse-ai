@@ -32,7 +32,11 @@ import type {
   VisitorProfileMeta,
   VoicePersonaName,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {
+  fetchNativePhrasing,
+  fetchShadowPhrases as apiFetchShadowPhrases,
+  scoreShadowPronunciation,
+} from '../services/geminiApi';
 import {isSpeechRecognitionSupported, startSpeechRecognition, stopSpeaking} from '../utils/speech';
 import {
   appendSeenItems,
@@ -199,23 +203,16 @@ export function PronunciationView({
       setShadowMicError('');
 
       try {
-        const response = await apiFetch('/api/shadow-phrases', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const data = await apiFetchShadowPhrases({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Could not load shadowing phrases.');
-        }
+
         const loadedPhrases: ShadowPhrase[] = Array.isArray(data.phrases)
           ? data.phrases.slice(0, 5)
           : [];
@@ -297,22 +294,15 @@ export function PronunciationView({
     setShadowScoreError(null);
 
     try {
-      const response = await apiFetch('/api/shadow-score', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          targetPhrase: currentShadowPhrase.phrase,
-          pronunciationGuide: currentShadowPhrase.pronunciationGuide,
-          spokenTranscript: transcriptToScore.trim(),
-        }),
+      const data = await scoreShadowPronunciation({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        targetPhrase: currentShadowPhrase.phrase,
+        pronunciationGuide: currentShadowPhrase.pronunciationGuide,
+        spokenTranscript: transcriptToScore.trim(),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Could not score pronunciation.');
-      }
-      setShadowScoreResult(data as ShadowScoreResult);
+
+      setShadowScoreResult(data);
     } catch (err) {
       setShadowScoreError(err instanceof Error ? err.message : 'Unable to score attempt.');
     } finally {
@@ -357,29 +347,22 @@ export function PronunciationView({
     setNativeError(null);
 
     try {
-      const response = await apiFetch('/api/native-phrasing', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          level,
-          inputPhrase: trimmed,
-          visitorPreferences: visitorMeta
-            ? {
-                displayName: visitorMeta.displayName,
-                nativeLanguage: visitorMeta.nativeLanguage,
-                tutorVibe: visitorMeta.tutorVibe,
-                focusGoals: visitorMeta.focusGoals,
-              }
-            : undefined,
-        }),
+      const data = await fetchNativePhrasing({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        level,
+        inputPhrase: trimmed,
+        visitorPreferences: visitorMeta
+          ? {
+              displayName: visitorMeta.displayName,
+              nativeLanguage: visitorMeta.nativeLanguage,
+              tutorVibe: visitorMeta.tutorVibe,
+              focusGoals: visitorMeta.focusGoals,
+            }
+          : undefined,
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Could not generate native alternatives.');
-      }
-      setNativeResult(data as NativePhrasingResult);
+
+      setNativeResult(data);
     } catch (err) {
       setNativeError(err instanceof Error ? err.message : 'Unable to rewrite phrasing right now.');
     } finally {

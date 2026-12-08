@@ -25,7 +25,7 @@ import type {
   ProficiencyLevel,
   VoicePersonaName,
 } from '../../types/language';
-import {apiFetch} from '../../utils/apiClient';
+import {fetchStudioGrammar} from '../../services/geminiApi';
 import {isSpeechRecognitionSupported, startSpeechRecognition, stopSpeaking} from '../../utils/speech';
 import {
   appendSeenItems,
@@ -165,27 +165,19 @@ export function GrammarExplorerLab({
           : undefined;
 
       try {
-        const res = await apiFetch('/api/studio-grammar', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            grammarFocus: targetFocus,
-            mistakeHints,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const loaded = await fetchStudioGrammar({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          grammarFocus: targetFocus,
+          mistakeHints,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not generate a grammar drill.');
-        }
+
         if (mountedRef.current) {
-          const loaded = data as GrammarDrill;
           setDrill(loaded);
           saveSessionSetCache(tabKey, activeLanguage.code, level, loaded);
           if (loaded.patternName) {

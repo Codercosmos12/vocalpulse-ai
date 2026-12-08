@@ -35,7 +35,7 @@ import type {
   VisitorProfileMeta,
   VoicePersonaName,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {fetchLearningRoadmap, fetchUnitCheatSheet} from '../services/geminiApi';
 import {
   appendSeenItems,
   loadCachedRoadmap,
@@ -137,27 +137,23 @@ export function DailyPathView({
       setRoadmapError(null);
 
       try {
-        const response = await apiFetch('/api/roadmap', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            scaleName: ladder.scaleName,
-            learningGoal: activeGoal,
-            dailyTargetMinutes: activeDailyMinutes,
-            excludeItems: forceRefresh ? existingSeen : [],
-            isRefresh: forceRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const loaded = await fetchLearningRoadmap({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          scaleName: ladder.scaleName,
+          learningGoal: activeGoal,
+          dailyTargetMinutes: activeDailyMinutes,
+          excludeItems: forceRefresh ? existingSeen : [],
+          isRefresh: forceRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await response.json();
-        if (!response.ok || !Array.isArray(data.units) || data.units.length === 0) {
-          throw new Error(data.error || 'Could not build personalized roadmap.');
+
+        if (!Array.isArray(loaded.units) || loaded.units.length === 0) {
+          throw new Error('Could not build personalized roadmap.');
         }
-        const loaded = data as LanguageRoadmap;
+
         saveCachedRoadmap(activeLanguage.code, level, loaded);
         setRoadmap(loaded);
         const unitTitles = loaded.units.map((u) => u.title).filter(Boolean);
@@ -214,22 +210,14 @@ export function DailyPathView({
 
     setCheatSheetLoading(true);
     try {
-      const response = await apiFetch('/api/unit-cheatsheet', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          level,
-          unitTitle: unit.title,
-          grammarFocus: unit.grammarFocus,
-        }),
+      const loadedSheet = await fetchUnitCheatSheet({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        level,
+        unitTitle: unit.title,
+        grammarFocus: unit.grammarFocus,
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Could not load unit cheat-sheet.');
-      }
-      const loadedSheet = data as UnitCheatSheet;
+
       savePersistentSetCache(`cheatsheet_${unit.id}`, activeLanguage.code, level, loadedSheet);
       setCheatSheetCache((prev) => ({...prev, [cacheKey]: loadedSheet}));
     } catch (err) {

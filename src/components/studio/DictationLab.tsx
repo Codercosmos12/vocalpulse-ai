@@ -24,7 +24,7 @@ import type {
   ProficiencyLevel,
   VoicePersonaName,
 } from '../../types/language';
-import {apiFetch} from '../../utils/apiClient';
+import {fetchStudioDictation} from '../../services/geminiApi';
 import {
   isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
@@ -196,26 +196,18 @@ export function DictationLab({
       setXpAwarded(false);
 
       try {
-        const res = await apiFetch('/api/studio-dictation', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            mode: targetMode,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const loaded = await fetchStudioDictation({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          mode: targetMode,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not load dictation clip.');
-        }
+
         if (mountedRef.current) {
-          const loaded = data as DictationExercise;
           setExercise(loaded);
           saveSessionSetCache(tabKey, activeLanguage.code, level, loaded);
           if (loaded.fullText) {

@@ -17,7 +17,7 @@ import type {
   ProficiencyLevel,
   VoicePersonaName,
 } from '../../types/language';
-import {apiFetch} from '../../utils/apiClient';
+import {fetchStudioIdioms} from '../../services/geminiApi';
 import {stopSpeaking} from '../../utils/speech';
 import {
   appendSeenItems,
@@ -86,25 +86,17 @@ export function IdiomsExplorerLab({
       setXpAwarded(false);
 
       try {
-        const res = await apiFetch('/api/studio-idioms', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const loaded = await fetchStudioIdioms({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not load daily idioms pack.');
-        }
+
         if (mountedRef.current) {
-          const loaded = data as DailyIdiomsPack;
           setPack(loaded);
           saveSessionSetCache('idioms', activeLanguage.code, level, loaded);
           const expressions = (loaded.items ?? []).map((item) => item.expression).filter(Boolean);

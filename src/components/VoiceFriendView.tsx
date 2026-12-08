@@ -49,7 +49,7 @@ import type {
   VoicePersonaName,
   VoiceSessionSummary,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {generateVoiceSessionRecap, sendVoiceChatTurn} from '../services/geminiApi';
 import {
   isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
@@ -331,31 +331,19 @@ export function VoiceFriendView({
     };
 
     try {
-      const response = await apiFetch('/api/voice-chat', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          level,
-          mode: activeMode,
-          aiRole: activeMode === 'roleplay_mission' ? mission.aiRole : undefined,
-          scenarioTitle: activeMode === 'roleplay_mission' ? mission.title : scenario.title,
-          scenarioContext: activeMode === 'roleplay_mission' ? mission.context : scenario.context,
-          missionObjectives: activeMode === 'roleplay_mission' ? freshObjectives : undefined,
-          history: [],
-          userMessage: '',
-          visitorPreferences,
-        }),
+      const data = await sendVoiceChatTurn({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        level,
+        mode: activeMode,
+        aiRole: activeMode === 'roleplay_mission' ? mission.aiRole : undefined,
+        scenarioTitle: activeMode === 'roleplay_mission' ? mission.title : scenario.title,
+        scenarioContext: activeMode === 'roleplay_mission' ? mission.context : scenario.context,
+        missionObjectives: activeMode === 'roleplay_mission' ? freshObjectives : undefined,
+        history: [],
+        userMessage: '',
+        visitorPreferences,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        console.error('[VocalPulse VoiceFriend Start Error Payload]', response.status, data);
-        throw new Error(data.error || 'Could not start voice session.');
-      }
-      if (typeof data.aiReply !== 'string' || !data.aiReply.trim()) {
-        throw new Error('Voice Friend returned an empty reply.');
-      }
 
       const aiMsg: VoiceChatMessage = {
         id: `ai-${Date.now()}`,
@@ -416,33 +404,21 @@ export function VoiceFriendView({
     };
 
     try {
-      const response = await apiFetch('/api/voice-chat', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          level,
-          mode: voiceMode,
-          aiRole: voiceMode === 'roleplay_mission' ? selectedMission.aiRole : undefined,
-          scenarioTitle:
-            voiceMode === 'roleplay_mission' ? selectedMission.title : selectedScenario.title,
-          scenarioContext:
-            voiceMode === 'roleplay_mission' ? selectedMission.context : selectedScenario.context,
-          missionObjectives: voiceMode === 'roleplay_mission' ? missionObjectives : undefined,
-          history: historySnapshot,
-          userMessage: trimmed,
-          visitorPreferences,
-        }),
+      const data = await sendVoiceChatTurn({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        level,
+        mode: voiceMode,
+        aiRole: voiceMode === 'roleplay_mission' ? selectedMission.aiRole : undefined,
+        scenarioTitle:
+          voiceMode === 'roleplay_mission' ? selectedMission.title : selectedScenario.title,
+        scenarioContext:
+          voiceMode === 'roleplay_mission' ? selectedMission.context : selectedScenario.context,
+        missionObjectives: voiceMode === 'roleplay_mission' ? missionObjectives : undefined,
+        history: historySnapshot,
+        userMessage: trimmed,
+        visitorPreferences,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        console.error('[VocalPulse VoiceFriend Reply Error Payload]', response.status, data);
-        throw new Error(data.error || 'Could not process reply.');
-      }
-      if (typeof data.aiReply !== 'string' || !data.aiReply.trim()) {
-        throw new Error('Voice Friend returned an empty reply.');
-      }
 
       const hasCorrection = Boolean(
         data.hasCorrection &&
@@ -619,28 +595,17 @@ export function VoiceFriendView({
     };
 
     try {
-      const response = await apiFetch('/api/voice-recap', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          level,
-          scenarioTitle: activeTitle,
-          messages: messages.map((m) => ({
-            role: m.role,
-            text: m.text,
-            correction: m.correction ?? undefined,
-          })),
-          visitorPreferences,
-        }),
+      const data = await generateVoiceSessionRecap({
+        languageName: activeLanguage.name,
+        level,
+        scenarioTitle: activeTitle,
+        messages: messages.map((m) => ({
+          role: m.role,
+          text: m.text,
+          correction: m.correction ?? undefined,
+        })),
+        visitorPreferences,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || 'Could not analyze your conversation right now.');
-      }
-      if (typeof data.fluencyScore !== 'number') {
-        throw new Error('Recap response was incomplete. Please try again.');
-      }
 
       const earnedXp =
         typeof data.xpAwarded === 'number' && data.xpAwarded > 0

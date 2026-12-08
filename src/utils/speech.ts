@@ -1,5 +1,5 @@
 import type {VoicePersonaName} from '../types/language';
-import {apiFetch} from './apiClient';
+import {generateTtsAudio} from '../services/geminiApi';
 
 interface CachedAudioClip {
   audioBase64: string;
@@ -211,35 +211,24 @@ export async function speakPhrase(
       const controller = new AbortController();
       activeRequestController = controller;
 
-      const response = await apiFetch('/api/tts', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
+      try {
+        const data = await generateTtsAudio({
           text: cleanText,
           voiceName,
           languageName: options?.languageName,
-        }),
-        signal: controller.signal,
-      });
+          signal: controller.signal,
+        });
 
-      if (activeRequestController === controller) {
-        activeRequestController = null;
+        clip = {
+          audioBase64: data.audioBase64,
+          mimeType: data.mimeType || 'audio/wav',
+        };
+        setCachedAudioClip(cacheKey, clip);
+      } finally {
+        if (activeRequestController === controller) {
+          activeRequestController = null;
+        }
       }
-
-      if (!response.ok) {
-        throw new Error(`TTS HTTP ${response.status}`);
-      }
-
-      const data = (await response.json()) as {audioBase64?: string; mimeType?: string};
-      if (!data.audioBase64) {
-        throw new Error('Empty audio payload');
-      }
-
-      clip = {
-        audioBase64: data.audioBase64,
-        mimeType: data.mimeType || 'audio/L16;rate=24000',
-      };
-      setCachedAudioClip(cacheKey, clip);
     }
 
     if (currentGen !== playbackGeneration) return;

@@ -21,7 +21,7 @@ import type {
   ReflexScoreResult,
   VoicePersonaName,
 } from '../../types/language';
-import {apiFetch} from '../../utils/apiClient';
+import {fetchStudioReflex, scoreStudioReflex} from '../../services/geminiApi';
 import {
   isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
@@ -138,23 +138,16 @@ export function ReflexDrillLab({
       setScoreResult(null);
 
       try {
-        const res = await apiFetch('/api/studio-reflex', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            excludeItems: isRefresh ? existingSeen : [],
-            isRefresh,
-            categoryFocus,
-            variationSeed,
-          }),
+        const data = await fetchStudioReflex({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          excludeItems: isRefresh ? existingSeen : [],
+          isRefresh,
+          categoryFocus,
+          variationSeed,
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not load speed-speaking prompts.');
-        }
+
         if (mountedRef.current) {
           const loadedPrompts: ReflexPromptItem[] = Array.isArray(data.prompts)
             ? data.prompts.slice(0, 4)
@@ -235,24 +228,17 @@ export function ReflexDrillLab({
       setRoundPhase('scoring');
 
       try {
-        const res = await apiFetch('/api/studio-reflex-score', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            languageName: activeLanguage.name,
-            languageCode: activeLanguage.code,
-            level,
-            promptText: promptItem.promptText,
-            spokenReply: capturedReply,
-            responseTimeMs: Math.min(REFLEX_DURATION_MS, Math.max(200, elapsedMs)),
-          }),
+        const data = await scoreStudioReflex({
+          languageName: activeLanguage.name,
+          languageCode: activeLanguage.code,
+          level,
+          promptText: promptItem.promptText,
+          spokenReply: capturedReply,
+          responseTimeMs: Math.min(REFLEX_DURATION_MS, Math.max(200, elapsedMs)),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data.error || 'Could not score reflex attempt.');
-        }
+
         if (mountedRef.current) {
-          setScoreResult(data as ReflexScoreResult);
+          setScoreResult(data);
           setRoundPhase('scored');
         }
       } catch (err) {

@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {GoogleGenAI, ThinkingLevel, Type} from '@google/genai';
+import geminiProxyHandler from './api/gemini.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -633,6 +634,20 @@ async function createServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({status: 'ok'});
+  });
+
+  app.all('/api/gemini', async (req: Request, res: Response) => {
+    try {
+      await geminiProxyHandler(req, res);
+    } catch (err) {
+      console.error('[Gemini Serverless Proxy Error in Dev]', err);
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Server error in Gemini proxy',
+          code: 'GENERATION_FAILED',
+        });
+      }
+    }
   });
 
   app.get('/api/key-status', (req: Request, res: Response) => {

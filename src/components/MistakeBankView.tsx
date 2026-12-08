@@ -24,7 +24,7 @@ import type {
   ReviewRating,
   VoicePersonaName,
 } from '../types/language';
-import {apiFetch} from '../utils/apiClient';
+import {enrichMistakePhrase} from '../services/geminiApi';
 import {getLast7DaysReviewSummary, getLocalDateString, isCardDueToday} from '../utils/storage';
 import {AudioListenButton} from './AudioListenButton';
 import {FlashcardReviewModal} from './FlashcardReviewModal';
@@ -151,22 +151,13 @@ export function MistakeBankView({
     setEnrichError(null);
 
     try {
-      const response = await apiFetch('/api/enrich-phrase', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          languageName: activeLanguage.name,
-          languageCode: activeLanguage.code,
-          level,
-          inputPhrase: cleanInput,
-        }),
+      const enriched = await enrichMistakePhrase({
+        languageName: activeLanguage.name,
+        languageCode: activeLanguage.code,
+        level,
+        inputPhrase: cleanInput,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || 'Could not auto-fill phrase right now.');
-      }
 
-      const enriched = data as EnrichedPhraseResult;
       setOriginalPhrase(enriched.originalInput || cleanInput);
       setPhrase(enriched.naturalPhrase || '');
       setPronunciationGuide(enriched.pronunciationGuide || '');
