@@ -1,0 +1,6 @@
+{
+  "name": "VocalPulse AI",
+  "description": "A distraction-free personal AI language-learning and speaking app with multi-language progress tracking, dynamic daily missions, and pronunciation coaching.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
